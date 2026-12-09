@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorting Robots</title>
+<style>
+  :root{--hot:#ff8a3c;--done:#5de38b;--ball:#ffc933}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:#000;overflow:hidden}
+
+  /* stage is 1000x837 and auto-scales to fit the window */
+  #stage{position:fixed;left:50%;top:50%;width:1000px;height:837px;transform-origin:center;
+    border-radius:30px;border:1px solid rgba(120,150,200,.22);overflow:hidden;
+    background:radial-gradient(ellipse at 50% 35%,#15233f 0%,#0b1323 55%,#070b16 100%);
+    transition:background 1s}
+  #stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:135px;
+    background:linear-gradient(to bottom,rgba(0,0,0,0),rgba(0,0,0,.45));pointer-events:none}
+  #stage.win{background:radial-gradient(ellipse at 50% 35%,#37404f 0%,#1d2431 55%,#12161f 100%)}
+
+  .bot{position:absolute;top:723px;width:84px;height:0;will-change:transform}
+  .bot>*{position:absolute}
+  .shadow{left:-10px;width:104px;height:20px;bottom:-14px;border-radius:50%;
+    background:radial-gradient(ellipse,rgba(0,0,0,.65),rgba(0,0,0,0) 70%)}
+  .feet{left:0;right:0;bottom:0;height:12px}
+  .feet i{position:absolute;bottom:0;width:22px;height:12px;border-radius:6px 6px 4px 4px;background:#0f4a55}
+  .feet i:first-child{left:15px}.feet i:last-child{right:15px}
+  .body{left:0;width:84px;bottom:9px;border-radius:42px;
+    background:linear-gradient(90deg,#0f8f98 0%,#27cdc6 22%,#6df3e4 38%,#2fd8cc 58%,#17a9ae 85%,#0e8590 100%);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 2px 10px rgba(0,0,0,.35)}
+  .body::before{content:"";position:absolute;left:14px;top:14px;bottom:14px;width:7px;border-radius:5px;background:rgba(255,255,255,.28)}
+  .visor{position:absolute;left:11px;top:24px;width:62px;height:40px;border-radius:15px;background:#0c1423;
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.05)}
+  .eye{position:absolute;top:8px;width:17px;height:17px;border-radius:50%;background:#fff;overflow:hidden;animation:blink 5s infinite}
+  .eye.l{left:11px}.eye.r{right:11px}
+  .eye b{position:absolute;left:5px;top:6px;width:8px;height:8px;border-radius:50%;background:#0c1423;transition:transform .2s}
+  .bot.look-r .eye b{transform:translateX(2px)}
+  .bot.look-l .eye b{transform:translateX(-2px)}
+  .smile{position:absolute;left:25px;top:27px;width:12px;height:6px;border-bottom:3px solid #fff;border-radius:0 0 12px 12px}
+  .belt{position:absolute;left:0;right:0;height:9px;background:#0d6f7c}
+  .belt::after{content:"";position:absolute;left:35px;top:-1px;width:15px;height:11px;background:#ffc933;border-radius:2px}
+  @keyframes blink{0%,94%,100%{transform:scaleY(1)}96.5%{transform:scaleY(.1)}}
+
+  .arm{width:13px;height:48px;border-radius:7px;transform-origin:50% 6px;
+    background:linear-gradient(90deg,#14a3a8,#2ed2c8);transition:transform .45s cubic-bezier(.3,1.6,.5,1)}
+  .arm.l{left:-9px;transform:rotate(-14deg)}
+  .arm.r{right:-9px;transform:rotate(14deg)}
+  .bot.cheer .arm.l{transform:rotate(128deg);animation:wave .5s ease-in-out infinite alternate}
+  .bot.cheer .arm.r{transform:rotate(-128deg);animation:waveR .5s ease-in-out infinite alternate}
+  @keyframes wave{from{transform:rotate(118deg)}to{transform:rotate(142deg)}}
+  @keyframes waveR{from{transform:rotate(-118deg)}to{transform:rotate(-142deg)}}
+
+  .stick{left:40px;width:4px;height:16px;background:#2a7f8b;border-radius:2px}
+  .ball{left:35px;width:14px;height:14px;border-radius:50%;background:var(--ball);transition:background .15s}
+  .num{left:-20px;width:124px;text-align:center;font:800 46px/1 'Segoe UI',system-ui,Arial,sans-serif;color:#fff;transition:color .15s}
+  .bot.hot .num{color:var(--hot)}  .bot.hot .ball{background:var(--hot)}
+  .bot.done .num{color:var(--done)} .bot.done .ball{background:var(--done)}
+
+  .ring{position:absolute;top:730px;width:78px;height:16px;border-radius:50%;border:3px solid #e8f3ff;
+    opacity:0;transform:scale(.4);transition:opacity .35s,transform .45s cubic-bezier(.3,1.5,.5,1)}
+  .ring.on{opacity:.95;transform:scale(1)}
+
+  #bracket{position:absolute;height:14px;border:3px solid #fff;border-bottom:none;opacity:0;
+    transition:left .22s,top .22s,width .22s,opacity .2s}
+
+  .hop{animation:hop .55s ease-in-out infinite}
+  @keyframes hop{0%,100%{margin-top:0}50%{margin-top:-26px}}
+
+  #fx{position:absolute;inset:0;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bracket"></div>
+  <canvas id="fx" width="1000" height="837"></canvas>
+</div>
+
+<script>
+/* ---------- settings (change freely) ---------- */
+const START = [4, 9, 3, 6, 1, 2, 8, 7];   // starting array
+const CMP   = 400;                         // compare time (ms)
+const SWAP  = 380;                         // swap time (ms)
+const LOOP  = true;                        // true = restarts again and again
+
+const SLOT0 = 107, GAP = 112.5, FLOOR = 723, BW = 84;
+const slotX = s => SLOT0 + GAP * s - BW / 2;
+const heightOf = v => 80 + 48 * v;
+
+const stage = document.getElementById('stage');
+const bracket = document.getElementById('bracket');
+let bots = [], rings = [];
+
+function makeBot(v, slot) {
+  const h = heightOf(v), el = document.createElement('div');
+  el.className = 'bot';
+  el.style.left = slotX(slot) + 'px';
+  const armB = 9 + h * 0.66 - 46;
+  el.innerHTML = `
+    <div class="shadow"></div>
+    <div class="feet"><i></i><i></i></div>
+    <div class="arm l" style="bottom:${armB}px"></div>
+    <div class="arm r" style="bottom:${armB}px"></div>
+    <div class="body" style="height:${h}px">
+      <div class="visor"><div class="eye l"><b></b></div><div class="eye r"><b></b></div><div class="smile"></div></div>
+      <div class="belt" style="bottom:${h * 0.28}px"></div>
+    </div>
+    <div class="stick" style="bottom:${9 + h - 2}px"></div>
+    <div class="ball"  style="bottom:${9 + h + 12}px"></div>
+    <div class="num"   style="bottom:${9 + h + 30}px">${v}</div>`;
+  el.querySelectorAll('.eye').forEach(e => e.style.animationDelay = (-Math.random() * 5) + 's');
+  stage.appendChild(el);
+  return { v, el, slot, x0: slotX(slot), h };
+}
+function build() {
+  stage.querySelectorAll('.bot,.ring').forEach(e => e.remove());
+  stage.classList.remove('win');
+  bots = START.map((v, i) => makeBot(v, i));
+  rings = START.map((_, i) => {
+    const r = document.createElement('div');
+    r.className = 'ring';
+    r.style.left = (SLOT0 + GAP * i - 39) + 'px';
+    stage.appendChild(r);
+    return r;
+  });
+  bracket.style.opacity = 0;
+}
+const place = b => b.el.style.transform = `translate(${slotX(b.slot) - b.x0}px,0px)`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ease = k => k < .5 ? 4*k*k*k : 1 - Math.pow(-2*k + 2, 3) / 2;
+function tween(d, f) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    (function s(t) { const k = Math.min(1, (t - t0) / d); f(ease(k)); k < 1 ? requestAnimationFrame(s) : res(); })(t0);
+  });
+}
+function showBracket(i) {
+  const a = bots[i], b = bots[i + 1];
+  bracket.style.left = (SLOT0 + GAP * i - 42) + 'px';
+  bracket.style.width = (GAP + 84) + 'px';
+  bracket.style.top = (FLOOR - Math.max(a.h, b.h) - 112) + 'px';
+  bracket.style.opacity = 1;
+}
+const clearHot = () => bots.forEach(b => b.el.classList.remove('hot', 'look-l', 'look-r'));
+function compare(i) {
+  clearHot();
+  bots[i].el.classList.add('hot', 'look-r');
+  bots[i + 1].el.classList.add('hot', 'look-l');
+  showBracket(i);
+}
+async function swap(i) {
+  const A = bots[i], B = bots[i + 1];
+  [bots[i], bots[i + 1]] = [B, A];
+  A.slot = i + 1; B.slot = i;
+  const ax0 = slotX(i) - A.x0, bx0 = slotX(i + 1) - B.x0;
+  await tween(SWAP, e => {
+    A.el.style.transform = `translate(${ax0 + GAP * e}px,${-Math.sin(e * Math.PI) * 46}px)`;
+    B.el.style.transform = `translate(${bx0 - GAP * e}px,${Math.sin(e * Math.PI) * 6}px)`;
+  });
+  place(A); place(B); showBracket(i);
+}
+function markSorted(i) {
+  bots[i].el.classList.remove('hot', 'look-l', 'look-r');
+  bots[i].el.classList.add('done');
+  rings[i].classList.add('on');
+}
+
+/* ---------- confetti ---------- */
+const cv = document.getElementById('fx'), cx = cv.getContext('2d'), confetti = [];
+const COLS = ['#ff5d8f', '#ffc933', '#5de38b', '#4cc9ff', '#b79cff', '#ff8a3c'];
+function burst() {
+  for (let i = 0; i < 120; i++) confetti.push({
+    x: Math.random() * 1000, y: -Math.random() * 300,
+    vx: (Math.random() - .5) * 3, vy: 2 + Math.random() * 5,
+    w: 8 + Math.random() * 8, h: 4 + Math.random() * 6,
+    r: Math.random() * 6.28, vr: (Math.random() - .5) * .35,
+    c: COLS[(Math.random() * COLS.length) | 0], life: 0 });
+}
+(function loop() {
+  cx.clearRect(0, 0, 1000, 837);
+  for (let i = confetti.length - 1; i >= 0; i--) {
+    const p = confetti[i];
+    p.x += p.vx + Math.sin(p.life * .08) * .8; p.y += p.vy; p.r += p.vr; p.life++;
+    if (p.y > 850) { confetti.splice(i, 1); continue; }
+    cx.save(); cx.translate(p.x, p.y); cx.rotate(p.r);
+    cx.fillStyle = p.c; cx.fillRect(-p.w/2, -p.h/2, p.w, p.h); cx.restore();
+  }
+  requestAnimationFrame(loop);
+})();
+
+/* ---------- bubble sort animation ---------- */
+async function run() {
+  do {
+    build();
+    await sleep(1100);
+    const n = bots.length;
+    for (let p = 0; p < n - 1; p++) {
+      let swapped = false;
+      for (let i = 0; i < n - 1 - p; i++) {
+        compare(i); await sleep(CMP);
+        if (bots[i].v > bots[i + 1].v) { await swap(i); swapped = true; await sleep(120); }
+      }
+      clearHot(); bracket.style.opacity = 0;
+      markSorted(n - 1 - p);
+      await sleep(300);
+      if (!swapped) break;
+    }
+    clearHot(); bracket.style.opacity = 0;
+    for (let i = 0; i < n; i++) if (!bots[i].el.classList.contains('done')) { markSorted(i); await sleep(70); }
+    await sleep(450);
+
+    // celebration
+    stage.classList.add('win');
+    bots.forEach((b, i) => { b.el.classList.add('cheer'); setTimeout(() => b.el.classList.add('hop'), i * 70); });
+    burst();
+    await sleep(4500);
+  } while (LOOP);
+}
+
+/* ---------- fit to window ---------- */
+function fit() {
+  const s = Math.min(innerWidth / 1040, innerHeight / 880);
+  stage.style.transform = `translate(-50%,-50%) scale(${s})`;
+}
+addEventListener('resize', fit); fit();
+run();
+</script>
+</body>
+</html>
